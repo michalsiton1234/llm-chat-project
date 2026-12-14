@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <title>צ'אט</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 700px;
+            margin: 20px auto;
+        }
+
+        #chat {
+            min-height: 300px;
+        }
+
+        .msg {
+            padding: 10px;
+            margin: 8px 0;
+            border-radius: 8px;
+        }
+
+        .user {
+            background: #dbeafe;
+        }
+
+        .bot {
+            background: #f3f4f6;
+        }
+
+        .tokens {
+            font-size: 12px;
+            color: #666;
+            margin-top: 6px;
+        }
+
+        #row {
+            display: flex;
+            gap: 8px;
+        }
+
+        #q {
+            flex: 1;
+            padding: 8px;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>צ'אט</h2>
+    <div id="chat"></div>
+    <div id="row">
+        <input id="q" placeholder="הקלידי הודעה...">
+        <button id="send">שלח</button>
+    </div>
+
+    <script>
+        const API = "http://127.0.0.1:8000";
+
+        const history = [];
+        const chat = document.getElementById("chat");
+        const q = document.getElementById("q");
+
+        function render(el, text) {
+            el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+        }
+
+        async function send() {
+            const text = q.value.trim();
+            if (!text) return;
+            q.value = "";
+
+            history.push({ role: "user", content: text });
+            const u = document.createElement("div");
+            u.className = "msg user";
+            u.textContent = text;
+            chat.appendChild(u);
+
+            const bot = document.createElement("div");
+            bot.className = "msg bot";
+            const body = document.createElement("div");
+            const tokens = document.createElement("div");
+            tokens.className = "tokens";
+            bot.append(body, tokens);
+            chat.appendChild(bot);
+
+            const res = await fetch(API + "/ask", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ messages: history }),
+            });
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = "", full = "";
+
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split("\n\n");
+                buffer = parts.pop();
+                for (const part of parts) {
+                    if (!part.startsWith("data: ")) continue;
+                    const data = JSON.parse(part.slice(6));
+                    if (data.type === "delta") {
+                        full += data.text;
+                        render(body, full);
+                    } else if (data.type === "usage") {
+                        tokens.textContent =
+                            `טוקני קלט: ${data.input_tokens} | טוקני פלט: ${data.output_tokens}`;
+                    }
+                }
+            }
+            history.push({ role: "assistant", content: full });
+        }
+
+        document.getElementById("send").onclick = send;
+        q.addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+    </script>
+</body>
+
+</html>
